@@ -1,0 +1,10 @@
+{
+  "name": "smart-history-search",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node test/run-tests.js",
+    "check": "node --check src/background.js && node --check src/contentScript.js && node --check options/options.js && node --check onboarding/onboarding.js"
+  }
+}
