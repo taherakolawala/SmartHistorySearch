@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SmartHistorySearch Settings</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <main class="page">
+      <header class="page-header">
+        <div>
+          <h1>SmartHistorySearch</h1>
+          <p>Manage local indexing and excluded domains.</p>
+        </div>
+        <button id="refresh" class="icon-button" type="button">Refresh</button>
+      </header>
+
+      <section class="section" aria-labelledby="storage-heading">
+        <div class="section-heading">
+          <h2 id="storage-heading">Index</h2>
+          <span id="status" class="status" role="status"></span>
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat">
+            <span class="stat-label">Pages indexed</span>
+            <strong id="page-count">0</strong>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Full content</span>
+            <strong id="full-count">0</strong>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Title only</span>
+            <strong id="title-only-count">0</strong>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Estimated storage</span>
+            <strong id="storage-size">0 MB</strong>
+          </div>
+        </div>
+
+        <button id="clear-index" class="danger-button" type="button">Clear Index</button>
+      </section>
+
+      <section class="section" aria-labelledby="backfill-heading">
+        <div class="section-heading">
+          <h2 id="backfill-heading">History Backfill</h2>
+        </div>
+
+        <form id="backfill-form" class="backfill-form">
+          <label for="backfill-depth">Depth</label>
+          <select id="backfill-depth">
+            <option value="1">1 day</option>
+            <option value="3">3 days</option>
+            <option value="7" selected>1 week</option>
+            <option value="14">2 weeks</option>
+            <option value="30">1 month</option>
+          </select>
+          <button type="submit">Start Backfill</button>
+        </form>
+
+        <div class="progress-shell" aria-label="Backfill progress">
+          <div id="backfill-progress" class="progress-bar"></div>
+        </div>
+        <p id="backfill-summary" class="progress-summary">No backfill running.</p>
+      </section>
+
+      <section class="section" aria-labelledby="excluded-heading">
+        <div class="section-heading">
+          <h2 id="excluded-heading">Excluded Domains</h2>
+        </div>
+
+        <form id="domain-form" class="domain-form">
+          <input id="domain-input" type="text" placeholder="example.com" autocomplete="off" />
+          <button type="submit">Add Domain</button>
+        </form>
+
+        <ul id="domain-list" class="domain-list"></ul>
+      </section>
+    </main>
+
+    <script src="options.js" type="module"></script>
+  </body>
+</html>

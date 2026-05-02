@@ -1,0 +1,165 @@
+:root {
+  color-scheme: light dark;
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background: Canvas;
+  color: CanvasText;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+button,
+select {
+  font: inherit;
+  letter-spacing: 0;
+}
+
+.page {
+  width: min(820px, calc(100vw - 40px));
+  margin: 0 auto;
+  padding: 54px 0 64px;
+}
+
+.hero {
+  padding-bottom: 28px;
+  border-bottom: 1px solid color-mix(in srgb, CanvasText 14%, transparent);
+}
+
+.eyebrow {
+  margin: 0 0 8px;
+  color: color-mix(in srgb, CanvasText 58%, transparent);
+  font-size: 13px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+h1 {
+  font-size: 38px;
+  line-height: 1.08;
+}
+
+.lede {
+  max-width: 620px;
+  margin-top: 10px;
+  color: color-mix(in srgb, CanvasText 68%, transparent);
+  font-size: 18px;
+  line-height: 1.45;
+}
+
+.section {
+  padding: 28px 0;
+  border-bottom: 1px solid color-mix(in srgb, CanvasText 12%, transparent);
+}
+
+h2 {
+  margin-bottom: 14px;
+  font-size: 18px;
+}
+
+.permission-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+article {
+  min-height: 122px;
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, CanvasText 13%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, CanvasText 4%, transparent);
+}
+
+h3 {
+  margin-bottom: 8px;
+  font-size: 15px;
+}
+
+article p,
+.summary {
+  color: color-mix(in srgb, CanvasText 64%, transparent);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.setup-form {
+  display: grid;
+  grid-template-columns: auto minmax(160px, 220px) auto;
+  align-items: center;
+  justify-content: start;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+select,
+button {
+  min-height: 38px;
+  border-radius: 6px;
+}
+
+select {
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, CanvasText 22%, transparent);
+  background: Canvas;
+  color: CanvasText;
+}
+
+button {
+  padding: 0 14px;
+  border: 1px solid color-mix(in srgb, CanvasText 18%, transparent);
+  background: color-mix(in srgb, CanvasText 7%, transparent);
+  color: CanvasText;
+  cursor: pointer;
+}
+
+button:hover {
+  background: color-mix(in srgb, CanvasText 11%, transparent);
+}
+
+.progress-shell {
+  width: 100%;
+  height: 12px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, CanvasText 14%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, CanvasText 6%, transparent);
+}
+
+.progress-bar {
+  width: 0%;
+  height: 100%;
+  border-radius: inherit;
+  background: Highlight;
+  transition: width 180ms ease;
+}
+
+.summary {
+  min-height: 20px;
+  margin-top: 8px;
+}
+
+.finish-button {
+  margin-top: 14px;
+}
+
+@media (max-width: 720px) {
+  .permission-list {
+    grid-template-columns: 1fr;
+  }
+
+  .setup-form {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "SmartHistorySearch",
+  "description": "Local semantic-style history search with an instant Spotlight overlay.",
+  "version": "0.1.0",
+  "permissions": ["history", "storage", "tabs"],
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "src/background.js",
+    "type": "module"
+  },
+  "options_page": "options/options.html",
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["src/contentScript.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "commands": {
+    "toggle-search": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+H",
+        "mac": "Command+Shift+H"
+      },
+      "description": "Toggle SmartHistorySearch"
+    }
+  }
+}
