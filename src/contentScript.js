@@ -1,11 +1,15 @@
 const ROOT_ID = "smart-history-search-root";
 const MAX_WORDS = 500;
 const SEARCH_DEBOUNCE_MS = 80;
+const SEMANTIC_DEBOUNCE_MS = 400;
 
 let overlay;
 let searchTimer;
+let semanticTimer;
+let searchSequence = 0;
 let currentResults = [];
 let selectedIndex = 0;
+let searchStatus = "idle";
 
 chrome.runtime.onMessage.addListener((message) => {
   if (message?.type === "TOGGLE_OVERLAY") {
@@ -32,6 +36,7 @@ function openOverlay() {
   overlay.input.value = "";
   currentResults = [];
   selectedIndex = 0;
+  searchStatus = "idle";
   renderResults();
   overlay.input.focus();
 }
@@ -63,6 +68,7 @@ function ensureOverlay() {
         <input class="shs-input" type="search" autocomplete="off" spellcheck="false" placeholder="Search history" />
       </div>
       <div class="shs-results" role="listbox"></div>
+      <div class="shs-status" aria-live="polite"></div>
     </section>
   `;
 
@@ -74,12 +80,16 @@ function ensureOverlay() {
     shell,
     input: shadow.querySelector(".shs-input"),
     results: shadow.querySelector(".shs-results"),
+    status: shadow.querySelector(".shs-status"),
     open: false
   };
 
   overlay.input.addEventListener("input", () => {
     clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => runSearch(overlay.input.value), SEARCH_DEBOUNCE_MS);
+    clearTimeout(semanticTimer);
+    const query = overlay.input.value;
+    searchTimer = setTimeout(() => runKeywordSearch(query), SEARCH_DEBOUNCE_MS);
+    semanticTimer = setTimeout(() => runSemanticSearch(query), SEMANTIC_DEBOUNCE_MS);
   });
 
   overlay.input.addEventListener("keydown", handleKeydown);
@@ -119,11 +129,42 @@ function handleKeydown(event) {
   }
 }
 
-async function runSearch(query) {
-  const response = await chrome.runtime.sendMessage({ type: "SEARCH", query });
+async function runKeywordSearch(query) {
+  const sequence = searchSequence += 1;
+  searchStatus = query.trim() ? "keyword" : "idle";
+  renderStatus();
+  const response = await chrome.runtime.sendMessage({ type: "SEARCH_KEYWORD", query });
+  if (sequence !== searchSequence || query !== overlay?.input?.value) return;
+
   currentResults = response?.results || [];
   selectedIndex = 0;
   renderResults(query);
+}
+
+async function runSemanticSearch(query) {
+  const sequence = searchSequence;
+  if (!query.trim()) return;
+
+  searchStatus = "semantic-loading";
+  renderStatus();
+
+  try {
+    const response = await chrome.runtime.sendMessage({ type: "SEARCH_SEMANTIC", query });
+    if (sequence !== searchSequence || query !== overlay?.input?.value) return;
+
+    const nextResults = response?.results || [];
+    if (nextResults.length) {
+      currentResults = nextResults;
+      selectedIndex = Math.min(selectedIndex, Math.max(0, currentResults.length - 1));
+    }
+    searchStatus = nextResults.some((result) => result.rankingMode === "semantic") ? "semantic" : "keyword";
+    renderResults(query);
+  } catch (error) {
+    console.warn("SmartHistorySearch semantic search failed", error);
+    if (sequence !== searchSequence || query !== overlay?.input?.value) return;
+    searchStatus = "semantic-error";
+    renderStatus();
+  }
 }
 
 function renderResults(query = overlay?.input?.value || "") {
@@ -131,11 +172,13 @@ function renderResults(query = overlay?.input?.value || "") {
 
   if (!overlay.input.value.trim()) {
     overlay.results.innerHTML = `<div class="shs-empty">Start typing to search indexed pages.</div>`;
+    renderStatus();
     return;
   }
 
   if (!currentResults.length) {
     overlay.results.innerHTML = `<div class="shs-empty">No indexed pages match.</div>`;
+    renderStatus();
     return;
   }
 
@@ -160,13 +203,28 @@ function renderResults(query = overlay?.input?.value || "") {
       <img class="shs-favicon" src="${escapeAttribute(faviconUrl)}" alt="" />
       <span class="shs-result-main">
         <span class="shs-title">${highlight(result.title, query)}</span>
-        <span class="shs-meta">${escapeHtml(result.domain)} &middot; ${formatDate(result.lastVisited)}</span>
+        <span class="shs-meta">${escapeHtml(result.domain)} &middot; ${formatDate(result.lastVisited)} &middot; ${formatRankingMode(result.rankingMode)}</span>
         <span class="shs-snippet">${highlight(result.snippet, query)}</span>
       </span>
     `;
 
     overlay.results.append(item);
   });
+  renderStatus();
+}
+
+function renderStatus() {
+  if (!overlay) return;
+
+  const messages = {
+    idle: "",
+    keyword: "keyword results shown",
+    "semantic-loading": "checking semantic matches...",
+    semantic: "semantic results shown",
+    "semantic-error": "keyword results shown, semantic search failed"
+  };
+
+  overlay.status.textContent = messages[searchStatus] || "";
 }
 
 function scheduleIndexCurrentPage() {
@@ -252,6 +310,11 @@ function formatDate(value) {
     day: "numeric",
     year: new Date(value).getFullYear() === new Date().getFullYear() ? undefined : "numeric"
   }).format(new Date(value));
+}
+
+function formatRankingMode(mode) {
+  if (mode === "hybrid") return "hybrid";
+  return mode === "semantic" ? "semantic" : "keyword";
 }
 
 function escapeHtml(value) {
@@ -350,6 +413,14 @@ function getStyles() {
     .shs-results {
       max-height: 520px;
       padding: 6px;
+    }
+
+    .shs-status {
+      min-height: 28px;
+      padding: 0 18px 10px;
+      color: color-mix(in srgb, CanvasText 58%, transparent);
+      font: 500 12px/1.4 ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      letter-spacing: 0;
     }
 
     .shs-result {

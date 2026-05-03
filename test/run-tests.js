@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 
 import { getBackfillWindow, normalizeBackfillDays, prepareBackfillQueue, takeBatch } from "../src/lib/backfill.js";
+import { buildTextEmbedding, textForEmbedding, tokenizeForEmbedding } from "../src/lib/embeddings.js";
 import { extractTextFromHtml } from "../src/lib/extractor.js";
 import { createIndexStore } from "../src/lib/indexStore.js";
-import { buildSnippet, cosineSimilarity, keywordSearchRecords, semanticScore } from "../src/lib/searchEngine.js";
+import { buildSnippet, cosineSimilarity, hybridSearchRecords, keywordSearchRecords, semanticScore, semanticSearchRecords } from "../src/lib/searchEngine.js";
 import { createFakeIndexedDB } from "./helpers/fakeIndexedDB.js";
 
 const tests = [];
@@ -50,6 +51,97 @@ test("cosine similarity and semantic score favor strong relevance over mild rece
   const olderStrong = semanticScore(0.95, now - 180 * 86400000, now);
   const recentWeak = semanticScore(0.6, now - 1 * 86400000, now);
   assert.ok(olderStrong > recentWeak);
+});
+
+test("local embeddings are normalized and stable", () => {
+  const first = buildTextEmbedding("vector search documentation");
+  const second = buildTextEmbedding("vector search documentation");
+  const magnitude = Math.sqrt(first.reduce((total, value) => total + value * value, 0));
+
+  assert.equal(first.length, 384);
+  assert.deepEqual(first, second);
+  assert.ok(Math.abs(magnitude - 1) < 0.0001);
+});
+
+test("semantic search ranks embedded content by vector similarity", () => {
+  const queryEmbedding = buildTextEmbedding("pasta sauce recipe");
+  const results = semanticSearchRecords(
+    [
+      {
+        url: "https://example.com/pasta",
+        title: "Tomato pasta sauce",
+        domain: "example.com",
+        text: "recipe with pasta tomatoes garlic and sauce",
+        embedding: buildTextEmbedding("recipe with pasta tomatoes garlic and sauce"),
+        lastVisited: Date.UTC(2026, 0, 1)
+      },
+      {
+        url: "https://example.com/vector",
+        title: "Vector database notes",
+        domain: "example.com",
+        text: "embeddings and cosine similarity",
+        embedding: buildTextEmbedding("embeddings and cosine similarity"),
+        lastVisited: Date.UTC(2026, 0, 1)
+      }
+    ],
+    "pasta sauce recipe",
+    queryEmbedding,
+    { now: Date.UTC(2026, 0, 2) }
+  );
+
+  assert.equal(results[0].url, "https://example.com/pasta");
+  assert.equal(results[0].rankingMode, "semantic");
+});
+
+test("hybrid search keeps direct content matches ahead of weak semantic noise", () => {
+  const query = "theory of relativity";
+  const queryEmbedding = buildTextEmbedding(query);
+  const results = hybridSearchRecords(
+    [
+      {
+        url: "https://en.wikipedia.org/wiki/Albert_Einstein",
+        title: "Albert Einstein - Wikipedia",
+        domain: "en.wikipedia.org",
+        text: "Albert Einstein developed the theory of relativity and changed modern physics.",
+        embedding: buildTextEmbedding("Albert Einstein developed the theory of relativity and changed modern physics."),
+        lastVisited: Date.UTC(2026, 0, 1)
+      },
+      {
+        url: "https://foxnews.com/story",
+        title: "Fox News",
+        domain: "foxnews.com",
+        text: "politics election television breaking media opinion",
+        embedding: buildTextEmbedding("politics election television breaking media opinion"),
+        lastVisited: Date.UTC(2026, 0, 2)
+      },
+      {
+        url: "https://supabase.com/docs",
+        title: "Supabase docs",
+        domain: "supabase.com",
+        text: "database postgres authentication realtime documentation",
+        embedding: buildTextEmbedding("database postgres authentication realtime documentation"),
+        lastVisited: Date.UTC(2026, 0, 2)
+      }
+    ],
+    query,
+    queryEmbedding,
+    { now: Date.UTC(2026, 0, 3) }
+  );
+
+  assert.equal(results[0].url, "https://en.wikipedia.org/wiki/Albert_Einstein");
+  assert.equal(results[0].rankingMode, "hybrid");
+  assert.ok(!results.some((result) => result.url === "https://foxnews.com/story"));
+});
+
+test("embedding text combines title domain and body text", () => {
+  const text = textForEmbedding({
+    title: "History search",
+    domain: "example.com",
+    text: "Find pages by topic"
+  });
+
+  assert.equal(text, "History search example.com Find pages by topic");
+  assert.deepEqual(tokenizeForEmbedding("The quick, searching pages!"), ["quick", "searching", "pages"]);
 });
 
 test("normalizes supported backfill depths", () => {

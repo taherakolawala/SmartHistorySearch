@@ -1,6 +1,7 @@
 import { getBackfillWindow, prepareBackfillQueue, takeBatch, normalizeBackfillDays as normalizeBackfillDaysValue } from "./lib/backfill.js";
 import { domainMatches as matchesDomain, getDomain as domainFromUrl, isIndexableUrl as canIndexUrl, normalizeDomain as cleanDomain } from "./lib/domain.js";
-import { buildSnippet as makeSnippet, keywordSearchRecords } from "./lib/searchEngine.js";
+import { buildTextEmbedding, textForEmbedding } from "./lib/embeddings.js";
+import { buildSnippet as makeSnippet, hybridSearchRecords, keywordSearchRecords } from "./lib/searchEngine.js";
 
 const DB_NAME = "smart-history-search";
 const DB_VERSION = 1;
@@ -62,6 +63,10 @@ async function handleMessage(message, sender) {
       return { ok: true };
     case "SEARCH":
       return { ok: true, results: await keywordSearch(message.query || "") };
+    case "SEARCH_KEYWORD":
+      return { ok: true, results: await keywordSearch(message.query || ""), mode: "keyword" };
+    case "SEARCH_SEMANTIC":
+      return { ok: true, results: await semanticSearch(message.query || ""), mode: "semantic" };
     case "OPEN_RESULT":
       if (message.url) {
         await chrome.tabs.create({ url: message.url, active: true });
@@ -126,7 +131,13 @@ async function upsertPage(page) {
     domain: getDomain(page.url),
     text,
     snippetSource: text || page.title || page.url,
-    embedding: null,
+    embedding: shouldPreserveFullContent ? existing?.embedding || null : await embedTextForRecord({
+      title: page.title || page.url,
+      domain: getDomain(page.url),
+      text,
+      snippetSource: text || page.title || page.url,
+      url: page.url
+    }),
     lastVisited: page.lastVisited || now,
     firstIndexed: existing?.firstIndexed || now,
     contentType
@@ -288,6 +299,42 @@ async function keywordSearch(rawQuery) {
   const db = await openDb();
   const records = await idbGetAll(db);
   return keywordSearchRecords(records, rawQuery, { maxResults: MAX_RESULTS });
+}
+
+async function semanticSearch(rawQuery) {
+  const query = rawQuery.trim();
+  if (!query) return [];
+
+  const db = await openDb();
+  const records = await idbGetAll(db);
+  await backfillMissingEmbeddings(db, records);
+
+  const refreshedRecords = records.some((record) => !record.embedding?.length) ? await idbGetAll(db) : records;
+  const queryEmbedding = await embedText(query);
+  return hybridSearchRecords(refreshedRecords, query, queryEmbedding, { maxResults: MAX_RESULTS });
+}
+
+async function backfillMissingEmbeddings(db, records) {
+  const missing = records.filter((record) => !record.embedding?.length).slice(0, 50);
+  for (const record of missing) {
+    const embedding = await embedTextForRecord(record);
+    if (embedding?.length) {
+      await idbPut(db, { ...record, embedding });
+    }
+  }
+}
+
+async function embedTextForRecord(record) {
+  try {
+    return await embedText(textForEmbedding(record));
+  } catch (error) {
+    console.warn("SmartHistorySearch embedding failed; storing keyword-only record", error);
+    return null;
+  }
+}
+
+function embedText(text) {
+  return Promise.resolve(buildTextEmbedding(text));
 }
 
 function idbGet(db, url) {

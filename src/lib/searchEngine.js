@@ -1,5 +1,6 @@
 const DEFAULT_MAX_RESULTS = 8;
 const RECENCY_DECAY_LAMBDA = 0.001;
+const MIN_SEMANTIC_SIMILARITY = 0.16;
 
 export function keywordSearchRecords(records, rawQuery, options = {}) {
   const query = rawQuery.trim().toLowerCase();
@@ -11,6 +12,66 @@ export function keywordSearchRecords(records, rawQuery, options = {}) {
   return records
     .map((record) => scoreKeywordRecord(record, rawQuery, query, now))
     .filter(Boolean)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, maxResults);
+}
+
+export function semanticSearchRecords(records, rawQuery, queryEmbedding, options = {}) {
+  const query = rawQuery.trim();
+  if (!query || !queryEmbedding?.length) return [];
+
+  const now = options.now || Date.now();
+  const maxResults = options.maxResults || DEFAULT_MAX_RESULTS;
+
+  return records
+    .filter((record) => record.embedding?.length)
+    .map((record) => {
+      const similarity = cosineSimilarity(queryEmbedding, record.embedding);
+      return {
+        url: record.url,
+        title: record.title || record.url,
+        domain: record.domain || "",
+        lastVisited: record.lastVisited,
+        contentType: record.contentType,
+        snippet: buildSnippet(record.snippetSource || record.text || record.url, rawQuery),
+        score: semanticScore(similarity, record.lastVisited, now),
+        similarity,
+        rankingMode: "semantic"
+      };
+    })
+    .filter((result) => result.similarity >= (options.minSimilarity || MIN_SEMANTIC_SIMILARITY))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, maxResults);
+}
+
+export function hybridSearchRecords(records, rawQuery, queryEmbedding, options = {}) {
+  const maxResults = options.maxResults || DEFAULT_MAX_RESULTS;
+  const keywordResults = keywordSearchRecords(records, rawQuery, {
+    ...options,
+    maxResults: records.length || maxResults
+  });
+  const semanticResults = semanticSearchRecords(records, rawQuery, queryEmbedding, {
+    ...options,
+    maxResults: records.length || maxResults
+  });
+  const merged = new Map();
+
+  for (const result of semanticResults) {
+    merged.set(result.url, result);
+  }
+
+  for (const result of keywordResults) {
+    const existing = merged.get(result.url);
+    merged.set(result.url, {
+      ...existing,
+      ...result,
+      score: (existing?.score || 0) + result.score + 2,
+      similarity: existing?.similarity || 0,
+      rankingMode: existing ? "hybrid" : "keyword"
+    });
+  }
+
+  return [...merged.values()]
     .sort((a, b) => b.score - a.score)
     .slice(0, maxResults);
 }
@@ -36,7 +97,8 @@ export function scoreKeywordRecord(record, rawQuery, query, now) {
     lastVisited: record.lastVisited,
     contentType: record.contentType,
     snippet: buildSnippet(record.snippetSource || record.text || record.url, rawQuery),
-    score: matchScore + recency
+    score: matchScore + recency,
+    rankingMode: "keyword"
   };
 }
 
