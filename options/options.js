@@ -12,6 +12,11 @@ const backfillForm = document.querySelector("#backfill-form");
 const backfillDepth = document.querySelector("#backfill-depth");
 const backfillProgress = document.querySelector("#backfill-progress");
 const backfillSummary = document.querySelector("#backfill-summary");
+const embeddingEngine = document.querySelector("#embedding-engine");
+const embeddingWorker = document.querySelector("#embedding-worker");
+const embeddingSummary = document.querySelector("#embedding-summary");
+const shortcutValue = document.querySelector("#shortcut-value");
+const shortcutHelp = document.querySelector("#shortcut-help");
 
 let pollTimer;
 
@@ -51,6 +56,9 @@ clearIndexButton.addEventListener("click", async () => {
 });
 
 refreshButton.addEventListener("click", loadState);
+shortcutHelp.addEventListener("click", () => {
+  chrome.tabs.create({ url: "chrome://extensions/shortcuts" });
+});
 
 backfillForm.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -86,11 +94,15 @@ function renderState(state) {
   const stats = state?.stats || {};
   const excludedDomains = state?.excludedDomains || [];
   const backfill = state?.backfill || {};
+  const embedding = state?.embedding || {};
+  const shortcut = state?.shortcut || {};
 
   pageCount.textContent = formatNumber(stats.pageCount || 0);
   fullCount.textContent = formatNumber(stats.fullCount || 0);
   titleOnlyCount.textContent = formatNumber(stats.titleOnlyCount || 0);
   storageSize.textContent = `${(stats.estimatedMb || 0).toFixed(2)} MB`;
+  renderEmbedding(embedding);
+  shortcutValue.textContent = shortcut.shortcut || "not set";
   renderBackfill(backfill);
   if (backfill.active) scheduleProgressPoll();
 
@@ -146,6 +158,20 @@ function renderBackfill(backfill) {
   }
 
   backfillSummary.textContent = "No backfill running.";
+}
+
+function renderEmbedding(embedding) {
+  embeddingEngine.textContent = embedding.engine || "lightweight local";
+  embeddingWorker.textContent = embedding.worker || "fallback";
+
+  if (embedding.error) {
+    embeddingSummary.textContent = `Worker fallback active: ${embedding.error}`;
+    return;
+  }
+
+  embeddingSummary.textContent = embedding.ready
+    ? "Semantic search is ready. Keyword results still appear first while semantic ranking runs after a short pause."
+    : "Semantic search is loading. Keyword search remains available.";
 }
 
 function scheduleProgressPoll() {

@@ -105,6 +105,38 @@ p {
   line-height: 1.1;
 }
 
+.settings-grid {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.setting-row {
+  min-height: 42px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 9px 12px;
+  border: 1px solid color-mix(in srgb, CanvasText 12%, transparent);
+  border-radius: 8px;
+}
+
+.setting-label {
+  color: color-mix(in srgb, CanvasText 58%, transparent);
+  font-size: 13px;
+}
+
+.setting-row strong {
+  min-width: 0;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  line-height: 1.25;
+}
+
 .domain-form,
 .backfill-form {
   display: grid;
@@ -146,7 +178,8 @@ button:hover {
 .icon-button,
 .domain-form button,
 .danger-button,
-.remove-button {
+.remove-button,
+#shortcut-help {
   padding: 0 12px;
 }
 

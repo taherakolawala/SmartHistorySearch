@@ -11,6 +11,7 @@ const EXCLUDED_DOMAINS_KEY = "excludedDomains";
 const ONBOARDING_COMPLETE_KEY = "onboardingComplete";
 const BACKFILL_BATCH_SIZE = 100;
 const BACKFILL_BATCH_DELAY_MS = 1000;
+const EMBEDDING_REQUEST_TIMEOUT_MS = 5000;
 
 let backfillState = {
   active: false,
@@ -26,6 +27,15 @@ let backfillState = {
 let dbPromise;
 let backfillQueue = [];
 let backfillTimer = null;
+let embeddingWorker = null;
+let embeddingRequestId = 0;
+const embeddingRequests = new Map();
+let embeddingRuntime = {
+  engine: "lightweight local",
+  ready: true,
+  worker: "fallback",
+  error: null
+};
 
 chrome.runtime.onInstalled.addListener(async (details) => {
   if (details.reason !== "install") return;
@@ -85,6 +95,8 @@ async function handleMessage(message, sender) {
       return { ok: true, state: await startBackfill(message.days || 7) };
     case "GET_BACKFILL_STATE":
       return { ok: true, state: await getOptionsState() };
+    case "GET_EMBEDDING_STATE":
+      return { ok: true, state: await getEmbeddingState() };
     case "COMPLETE_ONBOARDING":
       await chrome.storage.local.set({ [ONBOARDING_COMPLETE_KEY]: true });
       return { ok: true };
@@ -147,12 +159,14 @@ async function upsertPage(page) {
 }
 
 async function getOptionsState() {
-  const [stats, excludedDomains, onboardingComplete] = await Promise.all([
+  const [stats, excludedDomains, onboardingComplete, embedding, shortcut] = await Promise.all([
     getIndexStats(),
     getExcludedDomains(),
-    getOnboardingComplete()
+    getOnboardingComplete(),
+    getEmbeddingState(),
+    getShortcutInfo()
   ]);
-  return { stats, excludedDomains, backfill: { ...backfillState }, onboardingComplete };
+  return { stats, excludedDomains, backfill: { ...backfillState }, onboardingComplete, embedding, shortcut };
 }
 
 async function getIndexStats() {
@@ -333,8 +347,152 @@ async function embedTextForRecord(record) {
   }
 }
 
-function embedText(text) {
-  return Promise.resolve(buildTextEmbedding(text));
+async function embedText(text) {
+  try {
+    return await embedTextWithWorker(text);
+  } catch (error) {
+    embeddingRuntime = {
+      engine: "lightweight local",
+      ready: true,
+      worker: "fallback",
+      error: error.message
+    };
+    return buildTextEmbedding(text);
+  }
+}
+
+async function embedTextWithWorker(text) {
+  const worker = getEmbeddingWorker();
+  if (!worker) return buildTextEmbedding(text);
+
+  const response = await sendEmbeddingWorkerMessage({ type: "EMBED_TEXT", text });
+  if (!response?.ok || !response.embedding?.length) {
+    throw new Error(response?.error || "Embedding worker failed");
+  }
+
+  embeddingRuntime = {
+    engine: response.engine || "lightweight local",
+    ready: true,
+    worker: "active",
+    error: null
+  };
+  return response.embedding;
+}
+
+async function getEmbeddingState() {
+  const worker = getEmbeddingWorker();
+  if (!worker) return { ...embeddingRuntime };
+
+  try {
+    const response = await sendEmbeddingWorkerMessage({ type: "PING" });
+    embeddingRuntime = {
+      engine: response.engine || "lightweight local",
+      ready: Boolean(response.ready),
+      worker: "active",
+      error: null
+    };
+  } catch (error) {
+    embeddingRuntime = {
+      engine: "lightweight local",
+      ready: true,
+      worker: "fallback",
+      error: error.message
+    };
+  }
+
+  return { ...embeddingRuntime };
+}
+
+function getEmbeddingWorker() {
+  if (embeddingWorker) return embeddingWorker;
+  if (typeof Worker === "undefined") return null;
+
+  try {
+    embeddingWorker = new Worker(chrome.runtime.getURL("src/embeddingWorker.js"), { type: "module" });
+    embeddingWorker.addEventListener("message", (event) => {
+      const response = event.data || {};
+      const pending = embeddingRequests.get(response.id);
+      if (!pending) return;
+
+      windowClearTimeout(pending.timeout);
+      embeddingRequests.delete(response.id);
+      pending.resolve(response);
+    });
+    embeddingWorker.addEventListener("error", (event) => {
+      rejectAllEmbeddingRequests(new Error(event.message || "Embedding worker error"));
+      embeddingWorker?.terminate?.();
+      embeddingWorker = null;
+    });
+    return embeddingWorker;
+  } catch (error) {
+    embeddingRuntime = {
+      engine: "lightweight local",
+      ready: true,
+      worker: "fallback",
+      error: error.message
+    };
+    return null;
+  }
+}
+
+function sendEmbeddingWorkerMessage(message) {
+  const worker = getEmbeddingWorker();
+  if (!worker) {
+    return Promise.reject(new Error("Embedding worker unavailable"));
+  }
+
+  const id = embeddingRequestId += 1;
+  const timeout = setTimeout(() => {
+    const pending = embeddingRequests.get(id);
+    if (!pending) return;
+
+    embeddingRequests.delete(id);
+    pending.reject(new Error("Embedding worker timed out"));
+  }, EMBEDDING_REQUEST_TIMEOUT_MS);
+
+  return new Promise((resolve, reject) => {
+    embeddingRequests.set(id, { resolve, reject, timeout });
+    try {
+      worker.postMessage({ ...message, id });
+    } catch (error) {
+      clearTimeout(timeout);
+      embeddingRequests.delete(id);
+      reject(error);
+    }
+  });
+}
+
+function rejectAllEmbeddingRequests(error) {
+  for (const [id, pending] of embeddingRequests) {
+    windowClearTimeout(pending.timeout);
+    pending.reject(error);
+    embeddingRequests.delete(id);
+  }
+}
+
+function windowClearTimeout(timer) {
+  clearTimeout(timer);
+}
+
+function getShortcutInfo() {
+  if (!chrome.commands?.getAll) {
+    return Promise.resolve({ command: "toggle-search", shortcut: "Ctrl+Shift+H" });
+  }
+
+  return new Promise((resolve) => {
+    chrome.commands.getAll((commands) => {
+      if (chrome.runtime.lastError || !Array.isArray(commands)) {
+        resolve({ command: "toggle-search", shortcut: "Ctrl+Shift+H" });
+        return;
+      }
+
+      const command = commands.find((item) => item.name === "toggle-search");
+      resolve({
+        command: "toggle-search",
+        shortcut: command?.shortcut || "not set"
+      });
+    });
+  });
 }
 
 function idbGet(db, url) {
